@@ -135,9 +135,17 @@
       <bpmn:incoming>Flow_FromAccounting</bpmn:incoming>
       <bpmn:incoming>Flow_FromCustomerService</bpmn:incoming>
       <bpmn:incoming>Flow_FromGeneralInbox</bpmn:incoming>
-      <bpmn:outgoing>Flow_ToEnd</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToExportDocument</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:sequenceFlow id="Flow_ToEnd" sourceRef="Gateway_Routed" targetRef="EndEvent_DocumentRouted" />
+    <bpmn:sequenceFlow id="Flow_ToExportDocument" sourceRef="Gateway_Routed" targetRef="ExportDocument" />
+    <bpmn:serviceTask id="ExportDocument" name="Export document">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="export-document" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToExportDocument</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_ToEnd" sourceRef="ExportDocument" targetRef="EndEvent_DocumentRouted" />
     <bpmn:endEvent id="EndEvent_DocumentRouted" name="Document routed">
       <bpmn:incoming>Flow_ToEnd</bpmn:incoming>
     </bpmn:endEvent>
@@ -175,10 +183,13 @@
       <bpmndi:BPMNShape id="Gateway_Routed_di" bpmnElement="Gateway_Routed" isMarkerVisible="true">
         <dc:Bounds x="805" y="157" width="50" height="50" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ExportDocument_di" bpmnElement="ExportDocument">
+        <dc:Bounds x="900" y="142" width="100" height="80" />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="EndEvent_DocumentRouted_di" bpmnElement="EndEvent_DocumentRouted">
-        <dc:Bounds x="902" y="164" width="36" height="36" />
+        <dc:Bounds x="1052" y="164" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="880" y="207" width="81" height="14" />
+          <dc:Bounds x="1030" y="207" width="81" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_ToClassifyDocument_di" bpmnElement="Flow_ToClassifyDocument">
@@ -230,9 +241,13 @@
         <di:waypoint x="830" y="284" />
         <di:waypoint x="830" y="207" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_ToEnd_di" bpmnElement="Flow_ToEnd">
+      <bpmndi:BPMNEdge id="Flow_ToExportDocument_di" bpmnElement="Flow_ToExportDocument">
         <di:waypoint x="855" y="182" />
-        <di:waypoint x="902" y="182" />
+        <di:waypoint x="900" y="182" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToEnd_di" bpmnElement="Flow_ToEnd">
+        <di:waypoint x="1000" y="182" />
+        <di:waypoint x="1052" y="182" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

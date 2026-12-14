@@ -40,7 +40,7 @@ against an engine in Docker:
 - **What B and C would publish is checked.** Before completing the connector job, a scenario asserts
   the task's local variables, i.e. the evaluated connector inputs: `topic` (server, topic name) and
   `message` (key, value with `routedTo`). A typo in the model's message value fails the test.
-- **Coverage report**: `document-service/target/coverage-report/report.html`, the model with the
+- **Coverage report**: `services/document-service/target/coverage-report/report.html`, the model with the
   covered paths highlighted (100%).
 
 A scenario is a list of instructions, for example:
@@ -60,8 +60,8 @@ coverage report as a build artifact.
 ## Lint the models
 
 ```bash
-c8ctl bpmn lint document-service/src/main/resources/processes/document-routing/document-routing.bpmn
-npx --yes dmnlint document-service/src/main/resources/processes/document-routing/routing-decision.dmn
+c8ctl bpmn lint services/document-service/src/main/resources/processes/document-routing/document-routing.bpmn
+npx --yes dmnlint services/document-service/src/main/resources/processes/document-routing/routing-decision.dmn
 ```
 
 `c8ctl bpmn lint` checks structure and Camunda compatibility (missing task definitions, gateways
@@ -72,18 +72,23 @@ FEEL expressions can be tried out against the local cluster:
 c8ctl feel evaluate 'category = "invoice" and urgent' --var category=invoice --var urgent=true --profile=local
 ```
 
-## Run the service on its own
+## Run the services on their own
 
-`demo/run-demo.sh` starts everything at once. To run the service from the IDE or in its own terminal,
-start the cluster (`c8ctl cluster start`) and Kafka (`docker compose -f demo/docker-compose.yml up -d`)
-first, then:
+`demo/run-demo.sh` starts everything at once. To run a service from the IDE or in its own terminal,
+start the cluster (`c8ctl cluster start`) and Kafka with the Schema Registry
+(`docker compose -f demo/docker-compose.yml up -d`) first, register the schema of `bmp-export` once
+(`./mvnw -pl services/bmp-export schema-registry:register`), then:
 
 ```bash
-./mvnw -pl document-service spring-boot:run      # deploys document-routing and routingDecision, runs classify-document
+./mvnw -pl services/document-service spring-boot:run   # deploys document-routing and routingDecision, runs classify-document
+./mvnw -pl services/bmp-export spring-boot:run         # runs export-document, publishes to documents-export
 ```
 
-The service connects to the local cluster (`application.yaml`: `http://localhost:8080`,
-gRPC `localhost:26500`, no authentication). It doesn't talk to Kafka itself.
+Both services connect to the local cluster (`application.yaml`: `http://localhost:8080`,
+gRPC `localhost:26500`, no authentication). `document-service` doesn't talk to Kafka itself;
+`bmp-export` publishes to `localhost:9092` (`spring.kafka.bootstrap-servers`, topic `bmp-export.topic`)
+and reads the schema from `http://localhost:8081` (`schema.registry.url`).
+Start `document-service` first at least once: it deploys the process.
 
 ## Change the process
 

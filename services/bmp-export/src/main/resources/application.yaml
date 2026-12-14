@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: bmp-export
+  kafka:
+    # the Kafka of demo/docker-compose.yml
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Avro binary with the schema id in front (Confluent wire format); the schema comes from the registry
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      properties:
+        schema.registry.url: http://localhost:8081
+        # schemas are registered outside the service (Kafbat UI, CI, demo/run-demo.sh), never by it:
+        # use the latest schema registered under documents-export-value, fail if there is none
+        auto.register.schemas: false
+        use.latest.version: true
+
+camunda:
+  client:
+    mode: self-managed
+    # local c8run cluster (c8ctl cluster start); its API runs without authentication
+    rest-address: http://localhost:8080
+    grpc-address: http://localhost:26500
+
+bmp-export:
+  topic: documents-export

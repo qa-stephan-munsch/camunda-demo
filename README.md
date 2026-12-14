@@ -10,7 +10,7 @@ to run on a laptop and see every step in Operate.
 
 Documents arrive on a Kafka topic. Each document starts a process instance, gets classified, and is
 forwarded to one of three destinations depending on the result. The result is published to another
-Kafka topic.
+Kafka topic, and finally exported as Avro, with its schema in a Schema Registry, to a third one.
 
 ```mermaid
 flowchart LR
@@ -24,6 +24,10 @@ flowchart LR
     B --> OUT[("Kafka topic<br/>documents-out")]
     CS --> OUT
     C --> OUT
+    B --> E["E: Export document<br/>(Java job worker, bmp-export)"]
+    CS --> E
+    C --> E
+    E --> EXP[("Kafka topic<br/>documents-export<br/>Avro")]
 ```
 
 The result message on `documents-out` is `{filename, headline, category, routedTo, priority}`.
@@ -31,8 +35,12 @@ The result message on `documents-out` is `{filename, headline, category, routedT
 - **Kafka in and out is not Java code.** The start event and the tasks B, C and D use the
   **Camunda Kafka connectors**: topic, server and message are configured in the BPMN model, and the
   connectors runtime that comes with Camunda does the work.
-- **Step A is a job worker** in a small Spring Boot service, the only Java code in the flow. It finds
+- **Step A is a job worker** in a small Spring Boot service (`document-service`). It finds
   the `category` (`invoice`, `complaint`, `other`) and whether the document is `urgent`.
+- **Step E is a job worker** in a second service, `bmp-export`. It publishes the result as an Avro
+  record to `documents-export` itself, with Spring Kafka and the Confluent `KafkaAvroSerializer`: the
+  one place where our own code talks to Kafka. The schema (`document-export.avsc`) lives in a
+  **Schema Registry**; the service only uses it and never registers it.
 - **The routing rules are a DMN decision table** (`routing-decision.dmn`) with two inputs (category,
   urgent) and two outputs (route, priority): e.g. an urgent invoice goes to accounting with high
   priority. The exclusive gateway after it only follows the route: B, D, or C for everything else.
@@ -47,12 +55,12 @@ Prerequisites: macOS with Java 21+, Node.js 22.18+ and Docker (Docker Desktop or
 
 ```bash
 npm install -g @camunda8/cli                     # c8ctl, the Camunda 8 CLI (once)
-demo/run-demo.sh                                 # Camunda (if needed), Kafka, Kafka UI, build, document-service
+demo/run-demo.sh                                 # Camunda (if needed), Kafka, Schema Registry, Kafka UI, build, both services
 demo/send-document.sh demo/samples/invoice.json  # in a second terminal
 ```
 
 Then watch the instance in Operate (http://localhost:8080/operate) and read the result in Kafka UI
-(http://localhost:8090, topic `documents-out`). Details: see the **[demo folder](demo/README.md)**.
+(http://localhost:8090, topics `documents-out` and `documents-export`). Details: see the **[demo folder](demo/README.md)**.
 
 ## Learning path
 
@@ -60,9 +68,9 @@ Then watch the instance in Operate (http://localhost:8080/operate) and read the 
    connectors), each with a pointer to where the demo uses it.
 2. **[Run the demo](demo/README.md):** send the sample documents, follow them in Operate and Kafka UI.
 3. **Open the model and the decision table** in [Camunda Desktop Modeler](https://camunda.com/download/modeler/):
-   `document-service/src/main/resources/processes/document-routing/` (`document-routing.bpmn`,
+   `services/document-service/src/main/resources/processes/document-routing/` (`document-routing.bpmn`,
    `routing-decision.dmn`).
-4. **[Architecture](docs/architecture.md):** the service, the process and the message formats.
+4. **[Architecture](docs/architecture.md):** the services, the process and the message formats.
 5. **[Development](docs/development.md):** build, test, lint, and change the process yourself.
 6. **[Pitfalls](docs/pitfalls.md):** what tripped us up while building this, and why.
 
@@ -72,13 +80,15 @@ Then watch the instance in Operate (http://localhost:8080/operate) and read the 
 camunda-demo/
 ├── README.md                this file
 ├── docs/                    camunda-basics, architecture, development, pitfalls
-├── demo/                    run-demo.sh, send-document.sh, docker-compose.yml (Kafka, Kafka UI), samples
+├── demo/                    run-demo.sh, send-document.sh, docker-compose.yml (Kafka, Schema Registry, Kafka UI), samples
 ├── pom.xml, mvnw            Maven parent project and wrapper
-├── document-service/        classify-document worker; owns and deploys document-routing and routing-decision
+├── services/
+│   ├── document-service/    classify-document worker; owns and deploys document-routing and routing-decision
+│   └── bmp-export/          export-document worker; Avro export to documents-export
 └── .github/workflows/       build and tests on every push
 ```
 
 ## Versions
 
-Camunda 8.10 (connectors 8.10), Spring Boot 4.1, Java 21, Apache Kafka 4.1. The Camunda version in
+Camunda 8.10 (connectors 8.10), Spring Boot 4.1, Java 21, Apache Kafka 4.1, Apache Avro 1.12, Confluent Schema Registry 8.3. The Camunda version in
 `pom.xml` should match the cluster (`c8ctl cluster status`).

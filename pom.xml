@@ -19,7 +19,8 @@
   <description>Camunda 8 demo: documents from Kafka, one decision, results to Kafka</description>
 
   <modules>
-    <module>document-service</module>
+    <module>services/document-service</module>
+    <module>services/bmp-export</module>
   </modules>
 
   <properties>

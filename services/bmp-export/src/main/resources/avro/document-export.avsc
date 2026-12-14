@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "DocumentExport",
+  "namespace": "de.qaware.inputmanagement.export",
+  "doc": "A routed document, as exported by bmp-export to the topic documents-export.",
+  "fields": [
+    { "name": "filename", "type": ["null", "string"], "default": null },
+    { "name": "headline", "type": ["null", "string"], "default": null },
+    { "name": "category", "type": "string" },
+    { "name": "routedTo", "type": "string" },
+    { "name": "priority", "type": "string" },
+    { "name": "exportedAt", "type": { "type": "long", "logicalType": "timestamp-millis" } }
+  ]
+}

@@ -1,4 +1,4 @@
-# Kafka and Kafka UI for the demo, started by demo/run-demo.sh.
+# Kafka, Schema Registry and Kafka UI for the demo, started by demo/run-demo.sh.
 # Camunda (c8run) and its connectors runtime run on the host, so Kafka is advertised as localhost:9092.
 name: camunda-demo
 
@@ -28,7 +28,7 @@ services:
       timeout: 10s
       retries: 20
 
-  # runs once: creates the two topics of the demo
+  # runs once: creates the topics of the demo
   kafka-init:
     image: apache/kafka:4.1.0
     depends_on:
@@ -37,9 +37,30 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        for topic in documents-in documents-out; do
+        for topic in documents-in documents-out documents-export; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$topic"
         done
+
+  # stores the Avro schemas (in the Kafka topic _schemas); bmp-export looks up documents-export-value here
+  schema-registry:
+    image: confluentinc/cp-schema-registry:8.3.3
+    container_name: schema-registry
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:29092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      # the image has no curl: plain HTTP request over bash's /dev/tcp, healthy on "200"
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8081 && printf 'GET /subjects HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   kafka-ui:
     image: kafbat/kafka-ui:v1.3.0
@@ -48,6 +69,10 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      # schemas tab, and Avro messages shown decoded as JSON
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      schema-registry:
+        condition: service_healthy

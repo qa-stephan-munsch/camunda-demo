@@ -3,7 +3,7 @@
   "testCases": [
     {
       "name": "urgent invoice — forwarded to accounting with high priority",
-      "description": "An urgent invoice gets route accounting and priority high from the routing decision, takes path B and is published to documents-out by the Kafka connector task of B.",
+      "description": "An urgent invoice gets route accounting and priority high from the routing decision, takes path B and is published to documents-out by the Kafka connector task of B, then exported by step E.",
       "instructions": [
         {
           "type": "PUBLISH_MESSAGE",
@@ -69,6 +69,13 @@
           "variables": {}
         },
         {
+          "type": "COMPLETE_JOB",
+          "jobSelector": {
+            "elementId": "ExportDocument"
+          },
+          "variables": {}
+        },
+        {
           "type": "ASSERT_PROCESS_INSTANCE",
           "processInstanceSelector": {
             "processDefinitionId": "document-routing"
@@ -108,7 +115,7 @@
     },
     {
       "name": "complaint — forwarded to customer service",
-      "description": "A complaint gets route customer-service from the routing decision, takes path D and is published to documents-out by the Kafka connector task of D.",
+      "description": "A complaint gets route customer-service from the routing decision, takes path D and is published to documents-out by the Kafka connector task of D, then exported by step E.",
       "instructions": [
         {
           "type": "PUBLISH_MESSAGE",
@@ -174,6 +181,13 @@
           "variables": {}
         },
         {
+          "type": "COMPLETE_JOB",
+          "jobSelector": {
+            "elementId": "ExportDocument"
+          },
+          "variables": {}
+        },
+        {
           "type": "ASSERT_PROCESS_INSTANCE",
           "processInstanceSelector": {
             "processDefinitionId": "document-routing"
@@ -213,7 +227,7 @@
     },
     {
       "name": "other document — forwarded to general inbox",
-      "description": "Every other document gets route general-inbox from the routing decision's catch-all rule, takes the default path C and is published to documents-out by the Kafka connector task of C.",
+      "description": "Every other document gets route general-inbox from the routing decision's catch-all rule, takes the default path C and is published to documents-out by the Kafka connector task of C, then exported by step E.",
       "instructions": [
         {
           "type": "PUBLISH_MESSAGE",
@@ -275,6 +289,13 @@
           "type": "COMPLETE_JOB",
           "jobSelector": {
             "elementId": "ForwardToGeneralInbox"
+          },
+          "variables": {}
+        },
+        {
+          "type": "COMPLETE_JOB",
+          "jobSelector": {
+            "elementId": "ExportDocument"
           },
           "variables": {}
         },
