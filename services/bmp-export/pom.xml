@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>de.qaware</groupId>
+    <artifactId>input-management</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>bmp-export</artifactId>
+  <name>bmp-export</name>
+  <description>Exports routed documents as Avro (Schema Registry) to a Kafka topic</description>
+
+  <properties>
+    <avro.version>1.12.0</avro.version>
+    <!-- Confluent 8.x is built for Kafka 4.x, which Spring Boot 4.1 brings -->
+    <confluent.version>8.3.3</confluent.version>
+    <schema-registry.url>http://localhost:8081</schema-registry.url>
+  </properties>
+
+  <!-- the Confluent serializer and the registry plugin are not on Maven Central -->
+  <repositories>
+    <repository>
+      <id>confluent</id>
+      <url>https://packages.confluent.io/maven/</url>
+    </repository>
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository>
+      <id>confluent</id>
+      <url>https://packages.confluent.io/maven/</url>
+    </pluginRepository>
+  </pluginRepositories>
+
+  <dependencies>
+    <!-- core Spring Boot incl. logging; the Camunda starter does not bring it -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.avro</groupId>
+      <artifactId>avro</artifactId>
+      <version>${avro.version}</version>
+    </dependency>
+    <!-- KafkaAvroSerializer: Avro binary plus schema id, schema looked up in the Schema Registry -->
+    <dependency>
+      <groupId>io.confluent</groupId>
+      <artifactId>kafka-avro-serializer</artifactId>
+      <version>${confluent.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+      <!--
+        Registers the schema in the Schema Registry, the way a CI pipeline would:
+          ./mvnw -pl services/bmp-export schema-registry:register
+        The service itself never registers schemas (auto.register.schemas=false).
+      -->
+      <plugin>
+        <groupId>io.confluent</groupId>
+        <artifactId>kafka-schema-registry-maven-plugin</artifactId>
+        <version>${confluent.version}</version>
+        <configuration>
+          <schemaRegistryUrls>
+            <param>${schema-registry.url}</param>
+          </schemaRegistryUrls>
+          <subjects>
+            <documents-export-value>src/main/resources/avro/document-export.avsc</documents-export-value>
+          </subjects>
+          <schemaTypes>
+            <documents-export-value>AVRO</documents-export-value>
+          </schemaTypes>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # Starts the Kafka document routing demo in one terminal:
-# local Camunda cluster incl. connectors runtime (if needed), Kafka and Kafka UI in Docker,
-# build, the document service, and its coloured log. Ctrl+C stops the service
-# (the cluster and the Kafka containers keep running).
+# local Camunda cluster incl. connectors runtime (if needed), Kafka, Schema Registry and Kafka UI in
+# Docker, build, the Avro schema of bmp-export registered, the services (document-service, bmp-export), and their coloured logs. Ctrl+C stops the
+# services (the cluster and the Kafka containers keep running).
 #
 # Usage: demo/run-demo.sh [--no-build] [--verbose]
 #   --no-build   start the jar from the last build (faster)
@@ -20,10 +20,12 @@ VERSION="0.1.0-SNAPSHOT"
 CAMUNDA_URL="http://localhost:8080"
 CONNECTORS_URL="http://localhost:8086"
 KAFKA_UI_URL="http://localhost:8090"
+SCHEMA_REGISTRY_URL="http://localhost:8081"
 STARTUP_TIMEOUT_SECONDS=120
 
-SERVICE=document-service
-COLOR=36   # cyan
+# started in this order; document-service first, it deploys the process
+SERVICES=(document-service bmp-export)
+COLORS=(36 35)   # cyan, magenta
 
 BUILD=true
 VERBOSE=false
@@ -36,7 +38,8 @@ for arg in "$@"; do
   esac
 done
 
-PIDS=()
+PIDS=()           # services and log pipelines, stopped on exit
+SERVICE_PIDS=()   # services only, watched while the demo runs
 
 info()  { printf '\033[1m▶ %s\033[0m\n' "$*"; }
 fail()  { printf '\033[31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
@@ -45,7 +48,7 @@ stop_services() {
   trap - EXIT INT TERM
   if [ ${#PIDS[@]} -gt 0 ]; then
     echo
-    info "Stopping $SERVICE"
+    info "Stopping ${SERVICES[*]}"
     exec 2>/dev/null   # bash would report every stopped log pipeline as "Terminated"
     kill "${PIDS[@]}" 2>/dev/null || true
     # the log pipeline: $! only covers its last process, so stop all direct children
@@ -72,11 +75,13 @@ else
   fail "Docker Compose not found (docker compose plugin or docker-compose)"
 fi
 
-# exactly the command this script uses to start the service, so greps or tails on the jar name don't match
-SERVICE_COMMAND="^java -jar .*/$SERVICE-$VERSION\.jar$"
-if pgrep -f "$SERVICE_COMMAND" >/dev/null; then
-  fail "$SERVICE is already running: stop it first (pgrep -fl '$SERVICE_COMMAND')"
-fi
+# exactly the command this script uses to start a service, so greps or tails on the jar name don't match
+for service in "${SERVICES[@]}"; do
+  service_command="^java -jar .*/$service-$VERSION\.jar$"
+  if pgrep -f "$service_command" >/dev/null; then
+    fail "$service is already running: stop it first (pgrep -fl '$service_command')"
+  fi
+done
 
 # --- Camunda cluster ----------------------------------------------------------
 
@@ -102,7 +107,7 @@ connectors_up || fail "Connectors runtime not reachable at $CONNECTORS_URL, see:
 
 # --- Kafka --------------------------------------------------------------------
 
-info "Starting Kafka and Kafka UI (${COMPOSE[*]} up, first run downloads the images)"
+info "Starting Kafka, Schema Registry and Kafka UI (${COMPOSE[*]} up, first run downloads the images)"
 "${COMPOSE[@]}" -f "$DEMO_DIR/docker-compose.yml" up -d --wait || fail "Kafka did not start, see: ${COMPOSE[*]} -f demo/docker-compose.yml logs"
 
 # --- Build --------------------------------------------------------------------
@@ -112,7 +117,16 @@ if $BUILD; then
   (cd "$PROJECT_DIR" && ./mvnw -q install -DskipTests) || fail "Build failed"
 fi
 
-# --- Start service ------------------------------------------------------------
+# --- Schema -------------------------------------------------------------------
+
+# bmp-export never registers schemas itself (auto.register.schemas=false); in the target setup someone
+# registers them in Kafbat UI or CI does. Here the Maven plugin does it, idempotently: an unchanged schema
+# keeps its id, an incompatible change is rejected by the registry.
+info "Registering the Avro schema documents-export-value at $SCHEMA_REGISTRY_URL"
+(cd "$PROJECT_DIR" && ./mvnw -q -pl services/bmp-export schema-registry:register) \
+  || fail "Registering the schema failed, see: ${COMPOSE[*]} -f demo/docker-compose.yml logs schema-registry"
+
+# --- Start services -----------------------------------------------------------
 
 mkdir -p "$LOG_DIR"
 
@@ -129,13 +143,20 @@ wait_until_started() {
   fail "$service did not start within ${STARTUP_TIMEOUT_SECONDS}s (log: $log)"
 }
 
-jar="$PROJECT_DIR/$SERVICE/target/$SERVICE-$VERSION.jar"
-[ -f "$jar" ] || fail "$jar not found: run without --no-build"
-log="$LOG_DIR/$SERVICE.log"
-info "Starting $SERVICE (deploys document-routing)"
-java -jar "$jar" > "$log" 2>&1 &
-PIDS+=($!)
-wait_until_started "$SERVICE" "$log" "$!"
+for service in "${SERVICES[@]}"; do
+  jar="$PROJECT_DIR/services/$service/target/$service-$VERSION.jar"
+  [ -f "$jar" ] || fail "$jar not found: run without --no-build"
+  log="$LOG_DIR/$service.log"
+  case "$service" in
+    document-service) info "Starting $service (deploys document-routing, worker classify-document)" ;;
+    bmp-export)       info "Starting $service (worker export-document, Avro to documents-export)" ;;
+    *)                info "Starting $service" ;;
+  esac
+  java -jar "$jar" > "$log" 2>&1 &
+  PIDS+=($!)
+  SERVICE_PIDS+=($!)
+  wait_until_started "$service" "$log" "$!"
+done
 
 # --- Log ----------------------------------------------------------------------
 
@@ -147,9 +168,11 @@ $(printf '\033[1;32m✔ Demo is running.\033[0m') Log: demo/logs  ·  Operate: $
     demo/send-document.sh demo/samples/invoice.json
     demo/send-document.sh demo/samples/complaint.json
 
-  Read the results in Kafka UI: Topics → documents-out → Messages.
+  Read the results in Kafka UI: Topics → documents-out → Messages (routing result)
+                                and Topics → documents-export → Messages (Avro, decoded by Kafka UI).
+  The schema: Kafka UI → Schema Registry → documents-export-value.
 
-  Ctrl+C stops $SERVICE.
+  Ctrl+C stops ${SERVICES[*]}.
 
 EOF
 
@@ -182,13 +205,21 @@ format_log() {
 }
 
 # start at the end of the file: startup lines were already checked above
-tail -n 0 -F "$log" 2>/dev/null | format_log "$SERVICE" "$COLOR" &
-PIDS+=($!)
+i=0
+for service in "${SERVICES[@]}"; do
+  tail -n 0 -F "$LOG_DIR/$service.log" 2>/dev/null | format_log "$service" "${COLORS[$i]}" &
+  PIDS+=($!)
+  i=$((i + 1))
+done
 
-# Stay in the foreground until Ctrl+C or until the service dies.
+# Stay in the foreground until Ctrl+C or until a service dies.
 while true; do
-  if ! kill -0 "${PIDS[0]}" 2>/dev/null; then
-    fail "$SERVICE stopped unexpectedly, see demo/logs/$SERVICE.log"
-  fi
+  i=0
+  for pid in "${SERVICE_PIDS[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      fail "${SERVICES[$i]} stopped unexpectedly, see demo/logs/${SERVICES[$i]}.log"
+    fi
+    i=$((i + 1))
+  done
   sleep 2
 done

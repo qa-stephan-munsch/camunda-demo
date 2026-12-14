@@ -26,6 +26,6 @@ jobs:
         with:
           name: test-reports
           path: |
-            */target/surefire-reports/
-            */target/coverage-report/
+            services/*/target/surefire-reports/
+            services/*/target/coverage-report/
           if-no-files-found: ignore
